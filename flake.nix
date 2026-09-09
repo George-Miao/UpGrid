@@ -33,7 +33,7 @@
         source = pkgs.nix-gitignore.gitignoreSourcePure [./.gitignore] ./.;
         upgrid = rustPlatform.buildRustPackage {
           pname = "upgrid";
-          version = "0.3.0";
+          version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package.version;
           src = source;
           cargoBuildFlags = ["-p" "upgrid"];
           buildAndTestSubdir = ".";
