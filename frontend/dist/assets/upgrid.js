@@ -1086,7 +1086,7 @@
             <div class="meta">${t.paused?"Paused · ":""}${i||e?`${t.method} · `:""}${t.url} · every ${t.interval_seconds}s${e?"":` · ${t.locations} ${t.locations===1?"location":"locations"}`}</div>
           </div>
           <div class="target-side">
-            ${s.length?d`<div class="mini-chart" aria-hidden="true">${s.map(o=>d`<i class="mini-bar ${o.succeeded?"up":"down"}" style=${`height: ${Math.max(12,o.latency_ms/n*100)}%`}></i>`)}</div>`:h}
+            ${s.length?d`<div class="mini-chart" aria-hidden="true">${s.map(o=>d`<span class="mini-bar-slot"><i class="mini-bar ${o.succeeded?"up":"down"}" style=${`height: ${Math.max(12,o.latency_ms/n*100)}%`}></i></span>`)}</div>`:h}
             <div class="latency">
               <strong>${a?`${a.latency_ms} ms`:"—"}</strong>
               <span>${a?i?a.status_code??"network error":a.succeeded?"reachable":"unreachable":"waiting"}</span>
@@ -1242,12 +1242,14 @@
     .target-title { display: flex; align-items: center; gap: 8px; margin-bottom: 3px; }
     .target-title h3 { margin: 0; }
     .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .latency { text-align: right; }
+    .latency { flex: 0 0 88px; width: 88px; text-align: right; white-space: nowrap; }
     .latency strong { display: block; font-weight: 500; }
     .latency span { color: var(--muted); font-size: 11px; }
     .target-side { display: flex; align-items: center; gap: 20px; }
-    .mini-chart { display: flex; width: 88px; height: 32px; align-items: flex-end; gap: 2px; }
-    .mini-bar { flex: 1; min-width: 2px; max-width: 7px; border-radius: 2px 2px 1px 1px; opacity: .75; transition: background-color 160ms ease, height 180ms ease, opacity 160ms ease; }
+    .mini-chart { display: flex; flex: 0 0 145.856px; width: 145.856px; height: 32px; align-items: flex-end; gap: 4px; }
+    .mini-bar-slot { display: flex; flex: 0 0 5.366px; height: 100%; align-items: flex-end; }
+    .mini-bar-slot:first-child { margin-left: auto; }
+    .mini-bar { width: 100%; border-radius: 3px; opacity: .75; transition: background-color 160ms ease, height 180ms ease, opacity 160ms ease; }
     .mini-bar.up { background: var(--green); }
     .mini-bar.down { background: var(--red); }
     .notice { margin: 0 0 16px; border: 1px solid var(--notice-border); border-radius: 14px; background: var(--notice-bg); color: var(--notice-text); padding: 10px 12px; }
@@ -1409,7 +1411,7 @@
       .toolbar input { grid-column: 1 / -1; }
       .heading { align-items: flex-start; gap: 16px; }
       .target-wrap { align-items: start; padding-left: 14px; } .select-target { align-self: start; margin-top: 6px; } .target { grid-template-columns: auto minmax(0, 1fr); gap: 10px; padding: 12px 14px 12px 10px; }
-      .target-side { grid-column: 2; display: grid; grid-template-columns: minmax(88px, 1fr) auto; width: 100%; gap: 18px; margin-top: 4px; } .target > .state { align-self: start; margin-top: 5px; } .mini-chart { width: 100%; max-width: 140px; height: 28px; }
+      .target-side { grid-column: 2; display: grid; grid-template-columns: minmax(88px, 1fr) auto; width: 100%; gap: 18px; margin-top: 4px; } .target > .state { align-self: start; margin-top: 5px; } .mini-chart { width: 145.856px; max-width: none; height: 28px; justify-self: end; }
       .latency { min-width: 72px; text-align: right; }
       .channel-resource { grid-template-columns: 1fr; }
       .alert-filters { grid-template-columns: 1fr 1fr; }
