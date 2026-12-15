@@ -73,6 +73,10 @@ For unattended provisioning, use `--new-cluster` or `UPGRID_NEW_CLUSTER=true` fo
 
 Join tokens transport long-lived deployment material. Keep them confidential, never place them in logs or tickets, and revoke reusable tokens as soon as provisioning is complete. During incomplete admission, UpGrid keeps the pending join link in a private file and resumes the same reservation after restart without consuming another use. It removes the file only after membership and the next OOBE phase are durable. Normal restarts use the persisted data directory and need no join link.
 
+## Telegram recovery alerts
+
+When a target recovers, UpGrid tries to replace the original Telegram down message with the recovery message. If the edit fails or the current leader does not have the message ID, for example after a restart, it sends a separate recovery message.
+
 ## Operational checks
 
 Run `scripts/verify-local-cluster.sh` before release changes involving Raft, scheduling, or transport. It verifies follower writes, distributed execution, and continued operation after the initial leader exits. Against a disposable running deployment, `scripts/verify-reference-workload.sh` creates the 1,000-target reference workload and requires at least 99% to finish within one interval.

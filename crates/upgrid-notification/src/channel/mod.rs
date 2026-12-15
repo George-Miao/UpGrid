@@ -9,9 +9,13 @@ use upgrid_raft::domain::{
 };
 use url::Url;
 
+use super::{Attempt, ChannelSnafu, DeliveryError, Notifier, send_alert};
+
 mod smtp;
 mod telegram;
 mod webhook;
+
+pub(crate) use telegram::TelegramMessages;
 
 /// Unsaved notification configuration used for a one-off delivery test.
 #[derive(Clone, Debug)]
@@ -77,26 +81,25 @@ pub(crate) struct Request {
     pub(crate) body: Vec<u8>,
 }
 
-pub(crate) trait ChannelTarget {
-    fn request(
-        &self,
-        state: &ApplicationState,
-        cipher: &Cipher,
-        alert: &Alert,
-    ) -> Result<Delivery, ChannelError>;
-
-    fn accepts(&self, status: StatusCode, _body: &[u8]) -> bool {
-        status.is_success()
-    }
-}
-
-pub(crate) fn target(kind: &NotificationChannelKind) -> Box<dyn ChannelTarget + '_> {
-    match kind {
+pub(super) async fn deliver(
+    notifier: &Notifier,
+    state: &ApplicationState,
+    kind: &NotificationChannelKind,
+    alert: &Alert,
+) -> Result<Attempt, DeliveryError> {
+    let delivery = match kind {
         NotificationChannelKind::Telegram { bot_token, chat_id } => {
-            Box::new(telegram::Telegram::new(*bot_token, chat_id))
+            let token = resolve_value(state, &notifier.cipher, &ConfigValue::Secret(*bot_token))
+                .context(ChannelSnafu)?;
+            return notifier
+                .telegram
+                .deliver(state, alert, &token, chat_id, |request| {
+                    send_alert(&notifier.client, Delivery::Http(request))
+                })
+                .await;
         }
         NotificationChannelKind::Webhook { url, headers } => {
-            Box::new(webhook::Webhook::new(url, headers))
+            webhook::Webhook::new(url, headers).request(state, &notifier.cipher, alert)
         }
         NotificationChannelKind::Smtp {
             host,
@@ -106,7 +109,7 @@ pub(crate) fn target(kind: &NotificationChannelKind) -> Box<dyn ChannelTarget + 
             password,
             from,
             to,
-        } => Box::new(smtp::Smtp::new(
+        } => smtp::Smtp::new(
             host,
             *port,
             *security,
@@ -114,8 +117,15 @@ pub(crate) fn target(kind: &NotificationChannelKind) -> Box<dyn ChannelTarget + 
             *password,
             from,
             to,
-        )),
+        )
+        .request(state, &notifier.cipher, alert),
     }
+    .context(ChannelSnafu)?;
+    let response = send_alert(&notifier.client, delivery).await?;
+    Ok(Attempt {
+        accepted: response.status.is_success(),
+        response,
+    })
 }
 
 pub(crate) fn test_request(channel: &TestChannel) -> Result<Delivery, ChannelError> {

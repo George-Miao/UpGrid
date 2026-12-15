@@ -24,7 +24,7 @@ mod test;
 mod tests;
 
 pub use channel::ChannelError;
-use channel::{Delivery, Request};
+use channel::{Delivery, Request, TelegramMessages};
 pub use test::{TestChannel, TestError, Tester};
 
 const RETRY_WINDOW_MS: u64 = 24 * 60 * 60 * 1_000;
@@ -33,6 +33,7 @@ const RETRY_WINDOW_MS: u64 = 24 * 60 * 60 * 1_000;
 struct Notifier {
     client: Client,
     cipher: Cipher,
+    telegram: Rc<TelegramMessages>,
 }
 
 struct Response {
@@ -100,6 +101,7 @@ pub fn start(cluster: Handle, cipher: Cipher) -> Tester {
             .build()
             .expect("default HTTP client configuration should be valid"),
         cipher,
+        telegram: Rc::default(),
     };
     let (tester, tests) = test::channel();
     spawn(run(cluster, notifier, tests)).detach();
@@ -123,6 +125,7 @@ async fn run(cluster: Handle, notifier: Notifier, mut tests: test::Receiver) {
                 continue;
             }
         };
+        notifier.telegram.prune(&state);
         let due = state
             .alerts
             .values()
@@ -192,16 +195,14 @@ async fn attempt(
         .context(MissingChannelSnafu {
             channel_id: alert.id.channel_id,
         })?;
-    let target = channel::target(&configured.kind);
-    let request = target
-        .request(&state, &notifier.cipher, alert)
-        .context(ChannelSnafu)?;
-    let response = match timeout(Duration::from_secs(15), send(&notifier.client, request)).await {
-        Ok(result) => result.context(TransportSnafu)?,
-        Err(_) => return Err(DeliveryError::Timeout),
-    };
-    let accepted = target.accepts(response.status, &response.body);
-    Ok(Attempt { response, accepted })
+    channel::deliver(notifier, &state, &configured.kind, alert).await
+}
+
+async fn send_alert(client: &Client, delivery: Delivery) -> Result<Response, DeliveryError> {
+    match timeout(Duration::from_secs(15), send(client, delivery)).await {
+        Ok(result) => result.context(TransportSnafu),
+        Err(_) => Err(DeliveryError::Timeout),
+    }
 }
 
 async fn send(client: &Client, delivery: Delivery) -> Result<Response, SendError> {

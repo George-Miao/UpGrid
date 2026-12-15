@@ -10,8 +10,8 @@ use upgrid_raft::domain::{
 };
 
 use super::{
-    ChannelError, ChannelTarget, Delivery, EmailAddressSnafu, EmailSnafu, SmtpTransportSnafu,
-    alert_text, resolve_value,
+    ChannelError, Delivery, EmailAddressSnafu, EmailSnafu, SmtpTransportSnafu, alert_text,
+    resolve_value,
 };
 
 pub(crate) struct Request {
@@ -49,10 +49,8 @@ impl<'a> Smtp<'a> {
             to,
         }
     }
-}
 
-impl ChannelTarget for Smtp<'_> {
-    fn request(
+    pub(super) fn request(
         &self,
         state: &ApplicationState,
         cipher: &Cipher,

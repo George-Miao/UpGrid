@@ -6,7 +6,7 @@ use upgrid_config::Cipher;
 use upgrid_raft::domain::{Alert, AlertKind, ApplicationState, ConfigValue};
 use url::Url;
 
-use super::{ChannelError, ChannelTarget, Delivery, Request, WebhookBodySnafu, resolve_value};
+use super::{ChannelError, Delivery, Request, WebhookBodySnafu, resolve_value};
 
 pub(super) struct Webhook<'a> {
     url: &'a Url,
@@ -17,10 +17,8 @@ impl<'a> Webhook<'a> {
     pub(super) fn new(url: &'a Url, headers: &'a BTreeMap<String, ConfigValue>) -> Self {
         Self { url, headers }
     }
-}
 
-impl ChannelTarget for Webhook<'_> {
-    fn request(
+    pub(super) fn request(
         &self,
         state: &ApplicationState,
         cipher: &Cipher,

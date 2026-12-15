@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::*;
 
-fn alert(delivery: AlertDelivery) -> Alert {
+pub(crate) fn alert(delivery: AlertDelivery) -> Alert {
     let target_id = TargetId(Uuid::from_u128(1));
     Alert {
         id: AlertId {
