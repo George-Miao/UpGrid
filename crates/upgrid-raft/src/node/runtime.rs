@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::pin::pin;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -268,7 +269,7 @@ async fn connectivity_report_with_renewals(
     rpc: &Rpc,
 ) -> Option<ConnectivityReport> {
     let (sender, mut receiver) = unbounded();
-    let mut scan = Box::pin(rpc.connectivity_reporting(nodes, Some(&sender)));
+    let mut scan = pin!(rpc.connectivity_reporting(nodes, Some(&sender)));
     let mut candidate_discoveries = BTreeSet::new();
     let mut renewed_at = Instant::now();
     loop {

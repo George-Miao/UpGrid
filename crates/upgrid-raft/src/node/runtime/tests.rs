@@ -15,7 +15,7 @@ fn raft_timing_allows_for_network_and_disk_latency() {
 #[compio::test]
 async fn connectivity_renewal_timer_does_not_wait_for_candidates() {
     let (_sender, mut receiver) = unbounded();
-    let mut scan = Box::pin(futures_util::future::pending::<ConnectivityReport>());
+    let mut scan = pin!(futures_util::future::pending::<ConnectivityReport>());
 
     let progress =
         next_connectivity_progress(scan.as_mut(), &mut receiver, Duration::from_millis(1)).await;
