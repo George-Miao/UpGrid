@@ -20,7 +20,19 @@
       "x86_64-linux"
     ] (
       system: let
-        overlays = [(import rust-overlay)];
+        cacertOverlay = _final: previous: {
+          cacert = previous.cacert.overrideAttrs (_: {
+            version = "3.132";
+            src = previous.fetchurl {
+              urls = [
+                "https://hg-edge.mozilla.org/projects/nss/raw-file/NSS_3_132_RTM/lib/ckfw/builtins/certdata.txt"
+                "https://raw.githubusercontent.com/nss-dev/nss/refs/tags/NSS_3_132_RTM/lib/ckfw/builtins/certdata.txt"
+              ];
+              hash = "sha256-PsK00kDcEsdH6vRQBh24SvdXxIO72jAvninOtdcL5RA=";
+            };
+          });
+        };
+        overlays = [(import rust-overlay) cacertOverlay];
         pkgs = import nixpkgs {
           inherit system overlays;
         };

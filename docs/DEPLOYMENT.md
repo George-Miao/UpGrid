@@ -59,6 +59,10 @@ tls_key = "/etc/upgrid/api-key.pem"
 
 Do not expose basic authentication over an untrusted plaintext connection. Restrict inter-node UDP ports to cluster members and supply the same API credentials to every node. Set `UPGRID_HISTORY_RETENTION_HOURS` consistently when changing the replicated raw-history window.
 
+### Outbound TLS trust
+
+Rebuild the binary and container to apply the eMudhra certificate update. The Rust dependencies require `webpki-roots` 1.0.10, `webpki-root-certs` 1.0.10, and `rustls-webpki` 0.103.16 or later. The container CA bundle uses NSS 3.132 certificate data. These updates remove `emSign ECC Root CA - G3` and reject the compromised intermediate public keys. See [RUSTSEC-2026-0382](https://rustsec.org/advisories/RUSTSEC-2026-0382.html), [RUSTSEC-2026-0383](https://rustsec.org/advisories/RUSTSEC-2026-0383.html), and [Mozilla bug 2084101](https://bugzilla.mozilla.org/show_bug.cgi?id=2084101).
+
 ## Node admission
 
 An authenticated operator creates an expiring join token from the cluster page's **Create token** action or `POST /api/v1/join-tokens`. The WebUI defaults to one day and one use. The API defaults to one day when `expires_in_seconds` is omitted; omit `max_uses` for unlimited use or set it to a positive integer to bound admissions. The response is an opaque bearer URL used directly as `upgrid --join 'up://…'`. Revoke it from the cluster page or with `DELETE /api/v1/join-tokens/{id}`.
