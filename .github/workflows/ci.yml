@@ -89,14 +89,17 @@ jobs:
           suffix="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${RUNNER_ARCH,,}"
           container="upgrid-ci-${suffix}"
           volume="upgrid-ci-${suffix}"
-          tls_directory="$(mktemp -d)"
+          tls_root="$(mktemp -d)"
           cleanup() {
             docker rm --force "$container" >/dev/null 2>&1 || true
             docker volume rm "$volume" >/dev/null 2>&1 || true
-            rm -rf "$tls_directory"
+            rm -rf "$tls_root"
           }
           trap cleanup EXIT
 
+          # Keep the host directory private, but let UID 10001 traverse the bind mount.
+          tls_directory="$tls_root/tls"
+          mkdir -m 0711 "$tls_directory"
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
             -subj "/CN=localhost" \
             -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" \
