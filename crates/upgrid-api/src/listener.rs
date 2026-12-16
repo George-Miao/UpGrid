@@ -9,9 +9,9 @@ use compio::buf::{BufResult, IoBuf, IoBufMut};
 use compio::io::{AsyncRead, AsyncWrite};
 use compio::net::{TcpListener, TcpStream};
 use compio_tls::{TlsAcceptor, TlsStream};
-use futures_util::FutureExt;
 use futures_util::future::LocalBoxFuture;
 use futures_util::stream::{FuturesUnordered, StreamExt};
+use futures_util::{AsyncWriteExt, FutureExt};
 use rustls::ServerConfig;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
@@ -41,20 +41,37 @@ impl AsyncRead for TlsRead {
     }
 }
 
-pub(crate) struct TlsWrite(futures_util::io::WriteHalf<SecureStream>);
+pub(crate) struct TlsWrite {
+    inner: futures_util::io::WriteHalf<SecureStream>,
+    flush_error: Option<io::Error>,
+}
 
 impl AsyncWrite for TlsWrite {
     async fn write<B: IoBuf>(&mut self, buf: B) -> BufResult<usize, B> {
-        let result = futures_util::AsyncWriteExt::write(&mut self.0, buf.as_init()).await;
+        if let Err(error) = self.flush().await {
+            return BufResult(Err(error), buf);
+        }
+
+        let result = self.inner.write(buf.as_init()).await;
+        if result.is_ok() {
+            // Keep the buffer leased until TLS drains it. Otherwise compio-io
+            // 0.10 can strand new HTTP/2 frames behind a pending flush.
+            self.flush_error = self.inner.flush().await.err();
+        }
         BufResult(result, buf)
     }
 
     async fn flush(&mut self) -> io::Result<()> {
-        futures_util::AsyncWriteExt::flush(&mut self.0).await
+        if let Some(error) = &mut self.flush_error {
+            // Report the original error once; never replay accepted plaintext.
+            return Err(std::mem::replace(error, io::ErrorKind::BrokenPipe.into()));
+        }
+        Ok(())
     }
 
     async fn shutdown(&mut self) -> io::Result<()> {
-        futures_util::AsyncWriteExt::close(&mut self.0).await
+        self.flush().await?;
+        self.inner.close().await
     }
 }
 
@@ -126,7 +143,11 @@ impl cyper_axum::Listener for TlsListener {
                     match handshake.expect("handshake event has a result") {
                         (Ok(stream), address) => {
                             let (read, write) = futures_util::AsyncReadExt::split(stream);
-                            return ((TlsRead(read), TlsWrite(write)), address);
+                            let writer = TlsWrite {
+                                inner: write,
+                                flush_error: None,
+                            };
+                            return ((TlsRead(read), writer), address);
                         }
                         (Err(error), address) => {
                             tracing::debug!(%error, %address, "API TLS handshake failed");
