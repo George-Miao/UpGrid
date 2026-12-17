@@ -4,7 +4,11 @@ use std::time::Duration;
 use compio::time::sleep;
 use upgrid_config::now_ms;
 use upgrid_raft::Handle;
-use upgrid_raft::domain::{ApplicationState, Command, EvaluationAssignment, EvaluationId, Target};
+use upgrid_raft::domain::{
+    ApplicationState, Command, EvaluationAssignment, EvaluationAssignmentKey, EvaluationId, Target,
+    TargetId,
+};
+use uuid::Uuid;
 
 use crate::scheduler::{select_executor, select_executors, slot_at_or_before_ms};
 
@@ -44,9 +48,27 @@ pub(super) async fn run(cluster: Handle) {
     }
 }
 
+fn assignments_for(
+    state: &ApplicationState,
+    target_id: TargetId,
+) -> impl Iterator<Item = &EvaluationAssignment> + Clone {
+    // Keys sort by target, then scheduled time, then executor.
+    let key = |scheduled_at_ms, executor_node_id| EvaluationAssignmentKey {
+        id: EvaluationId {
+            target_id,
+            scheduled_at_ms,
+        },
+        executor_node_id,
+    };
+    state
+        .assignments
+        .range(key(0, Uuid::nil())..=key(u64::MAX, Uuid::max()))
+        .map(|(_, assignment)| assignment)
+}
+
 fn plan(
     state: &ApplicationState,
-    voters: &BTreeSet<uuid::Uuid>,
+    voters: &BTreeSet<Uuid>,
     now_ms: u64,
 ) -> Vec<EvaluationAssignment> {
     let eligible = voters
@@ -55,33 +77,25 @@ fn plan(
         .collect::<BTreeSet<_>>();
     let mut planned = Vec::new();
     for target in state.targets.values().filter(|target| !target.paused) {
-        let existing = state
-            .assignments
-            .values()
-            .filter(|assignment| assignment.id.target_id == target.target.id)
-            .cloned()
-            .collect::<Vec<_>>();
-        if let Some(first) = existing.first() {
-            let completed = state
-                .evaluation_results(first.id)
-                .map(|results| results.keys().copied().collect())
-                .unwrap_or_default();
-            let occupied = existing
-                .iter()
-                .filter(|assignment| assignment.expires_at_ms > now_ms)
-                .map(|assignment| assignment.executor_node_id)
-                .collect::<BTreeSet<_>>();
-            let mut candidates = eligible
-                .difference(&completed)
-                .copied()
-                .collect::<BTreeSet<_>>();
-            for node_id in &occupied {
-                candidates.remove(node_id);
-            }
-            for expired in existing
-                .iter()
+        let existing = assignments_for(state, target.target.id);
+        if let Some(first) = existing.clone().next() {
+            let mut retries = existing
+                .clone()
                 .filter(|assignment| assignment.expires_at_ms <= now_ms)
-            {
+                .peekable();
+            if retries.peek().is_none() {
+                continue;
+            }
+            let mut candidates = eligible.clone();
+            if let Some(completed) = state.evaluation_results(first.id) {
+                for node_id in completed.keys() {
+                    candidates.remove(node_id);
+                }
+            }
+            for active in existing.filter(|assignment| assignment.expires_at_ms > now_ms) {
+                candidates.remove(&active.executor_node_id);
+            }
+            for expired in retries {
                 let mut preferred = candidates.clone();
                 if preferred.len() > 1 {
                     preferred.remove(&expired.executor_node_id);
@@ -166,15 +180,12 @@ fn expiry(target: &Target, assigned_at_ms: u64) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use upgrid_raft::domain::{EvaluationPolicy, HttpTarget, TargetId};
+    use upgrid_raft::domain::{EvaluationPolicy, HttpTarget};
     use url::Url;
-    use uuid::Uuid;
 
     use super::*;
 
-    #[test]
-    fn expired_assignment_moves_to_another_voter() {
-        let id = TargetId(Uuid::from_u128(42));
+    fn create_target(state: &mut ApplicationState, id: TargetId) {
         let target = Target {
             id,
             name: "API".to_owned(),
@@ -186,13 +197,19 @@ mod tests {
             },
             notification_channels: BTreeSet::new(),
         };
-        let mut state = ApplicationState::default();
         state
             .apply(Command::CreateTarget {
                 target,
                 use_default_notifications: true,
             })
             .unwrap();
+    }
+
+    #[test]
+    fn expired_assignment_moves_to_another_voter() {
+        let id = TargetId(Uuid::from_u128(42));
+        let mut state = ApplicationState::default();
+        create_target(&mut state, id);
         let voters = BTreeSet::from([Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3)]);
         let phase = crate::scheduler::phase_offset_ms(id, 1_000).unwrap();
         let first = plan(&state, &voters, phase + 10_000).pop().unwrap();
@@ -211,28 +228,46 @@ mod tests {
     }
 
     #[test]
+    fn plan_isolates_adjacent_targets_at_assignment_key_bounds() {
+        let active = TargetId(Uuid::from_u128(41));
+        let expired = TargetId(Uuid::from_u128(42));
+        let mut state = ApplicationState::default();
+        for (target_id, scheduled_at_ms, executor_node_id, expires_at_ms) in [
+            (active, u64::MAX, Uuid::max(), 1_001),
+            (expired, 0, Uuid::nil(), 1_000),
+        ] {
+            create_target(&mut state, target_id);
+            state
+                .apply(Command::AssignEvaluation(EvaluationAssignment {
+                    id: EvaluationId {
+                        target_id,
+                        scheduled_at_ms,
+                    },
+                    executor_node_id,
+                    assigned_at_ms: 0,
+                    expires_at_ms,
+                    attempt: 1,
+                }))
+                .unwrap();
+        }
+
+        let voters = BTreeSet::from([Uuid::nil(), Uuid::max()]);
+        let planned = plan(&state, &voters, 1_000);
+
+        assert_eq!(planned.len(), 1);
+        assert_eq!(planned[0].id.target_id, expired);
+        assert_eq!(planned[0].id.scheduled_at_ms, 0);
+        assert_eq!(planned[0].executor_node_id, Uuid::max());
+        assert_eq!(planned[0].attempt, 2);
+    }
+
+    #[test]
     fn draining_nodes_receive_no_new_assignments() {
         let id = TargetId(Uuid::from_u128(42));
-        let target = Target {
-            id,
-            name: "API".to_owned(),
-            http: HttpTarget::get(Url::parse("https://example.com/health").unwrap()),
-            policy: EvaluationPolicy {
-                interval_ms: 1_000,
-                timeout_ms: 100,
-                failure_threshold: 3,
-            },
-            notification_channels: BTreeSet::new(),
-        };
         let draining = Uuid::from_u128(1);
         let eligible = Uuid::from_u128(2);
         let mut state = ApplicationState::default();
-        state
-            .apply(Command::CreateTarget {
-                target,
-                use_default_notifications: true,
-            })
-            .unwrap();
+        create_target(&mut state, id);
         state.draining_nodes.insert(draining);
 
         let assignment = plan(
