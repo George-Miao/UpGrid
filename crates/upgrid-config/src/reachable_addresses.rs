@@ -50,7 +50,7 @@ impl<'de> Deserialize<'de> for ReachableAddress {
 }
 
 fn is_unicast_candidate(address: IpAddr) -> bool {
-    match address {
+    match address.to_canonical() {
         IpAddr::V4(address) => {
             !address.is_unspecified() && !address.is_multicast() && !address.is_broadcast()
         }
@@ -171,6 +171,20 @@ pub fn store(data_dir: &Path, addresses: &BTreeSet<ReachableAddress>) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mapped_ipv4_addresses_follow_ipv4_unicast_rules() {
+        for host in ["0.0.0.0", "224.0.0.1", "255.255.255.255"] {
+            let value = format!("up://[::ffff:{host}]:11451");
+            assert!(matches!(
+                ReachableAddress::parse(&value),
+                Err(ReachableAddressError::InvalidComponents { .. })
+            ));
+        }
+
+        let address = ReachableAddress::parse("up://[::ffff:192.0.2.1]:11451").unwrap();
+        assert_eq!(address.host(), "::ffff:192.0.2.1");
+    }
 
     #[test]
     fn empty_address_set_survives_restart() {

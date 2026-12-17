@@ -162,7 +162,7 @@ fn parse_remote(value: &str) -> Result<Url, Error> {
     }
     let valid_host = match url.host() {
         Some(Host::Ipv4(address)) => !address.is_unspecified(),
-        Some(Host::Ipv6(address)) => !address.is_unspecified(),
+        Some(Host::Ipv6(address)) => !address.to_canonical().is_unspecified(),
         Some(Host::Domain(host)) => !host
             .parse::<IpAddr>()
             .is_ok_and(|address| address.is_unspecified()),
@@ -374,7 +374,7 @@ mod tests {
 
     #[test]
     fn join_link_rejects_unspecified_hosts() {
-        for host in ["0.0.0.0", "[::]"] {
+        for host in ["0.0.0.0", "[::]", "[::ffff:0.0.0.0]"] {
             assert_eq!(
                 JoinLink::issue(
                     &format!("up://{host}:11451"),
