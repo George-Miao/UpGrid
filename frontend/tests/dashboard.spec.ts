@@ -325,6 +325,7 @@ test("creates and edits ordered HTTP assertions", async ({ page }) => {
   await create.getByLabel("Assertion 6 script").fill("status >= 200");
   await expectedStatus.fill("200-204,206");
   await create.getByRole("button", { name: "Create target" }).click();
+  await expect(create).toBeHidden();
 
   const created = (await (await page.request.get("/api/v1/targets")).json()).find((target: { name: string }) => target.name === "Assertion target");
   expect(created.assertions.map((assertion: { kind: string }) => assertion.kind)).toEqual(kinds);
@@ -351,6 +352,7 @@ test("creates and edits ordered HTTP assertions", async ({ page }) => {
   await expect(edit.getByLabel("Assertion 5 script")).toBeVisible();
   await expect(edit.getByLabel("Assertion 6 maximum milliseconds")).toBeVisible();
   await edit.getByRole("button", { name: "Save changes" }).click();
+  await expect(edit).toBeHidden();
 
   const updated = await (await page.request.get(`/api/v1/targets/${created.id}`)).json();
   expect(updated.accepted_statuses).toEqual([
@@ -372,6 +374,7 @@ test("creates and edits a target with custom CA and mutual TLS secrets", async (
     await dialog.getByLabel("Name").fill(name);
     await dialog.getByLabel("Value").fill(value);
     await dialog.getByRole("button", { name: "Create secret" }).click();
+    await expect(dialog).toBeHidden();
   };
   await createSecret("Browser private CA", "private-ca-pem");
   await createSecret("Browser client certificate", "client-certificate-pem");
@@ -419,6 +422,7 @@ test("creates and edits a target with custom CA and mutual TLS secrets", async (
   await expect(edit.getByLabel("Client private key secret")).toHaveValue(created.tls_client_private_key_secret_id);
   await edit.getByLabel("Custom CA bundle secret").selectOption("");
   await edit.getByRole("button", { name: "Save changes" }).click();
+  await expect(edit).toBeHidden();
 
   const updated = await (await page.request.get(`/api/v1/targets/${created.id}`)).json();
   expect(updated.tls_ca_secret_id).toBeNull();
@@ -490,6 +494,7 @@ test("configures multi-location target evaluation", async ({ page }) => {
   await create.getByRole("tab", { name: "Evaluation" }).click();
   await create.getByLabel("Evaluation locations").fill("3");
   await create.getByRole("button", { name: "Create target" }).click();
+  await expect(create).toBeHidden();
 
   const created = (await (await page.request.get("/api/v1/targets")).json()).find((target: { name: string }) => target.name === "Multi-location target");
   expect(created.locations).toBe(3);
@@ -501,6 +506,7 @@ test("configures multi-location target evaluation", async ({ page }) => {
   await expect(edit.getByLabel("Evaluation locations")).toHaveValue("3");
   await edit.getByLabel("Evaluation locations").fill("2");
   await edit.getByRole("button", { name: "Save changes" }).click();
+  await expect(edit).toBeHidden();
 
   const updated = await (await page.request.get(`/api/v1/targets/${created.id}`)).json();
   expect(updated.locations).toBe(2);
